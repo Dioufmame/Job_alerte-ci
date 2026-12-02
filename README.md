@@ -69,6 +69,50 @@ repository secret**. Ajoute :
 
 **Non ajoutées individuellement** : certaines banques (Ecobank notamment) utilisent un système de recrutement basé sur JavaScript (Oracle Cloud, Workday, etc.) que le scraping simple ne peut pas lire directement — leurs offres seront quand même captées si elles les republient sur Emploi.ci ou Novojob, ce qu'elles font généralement. Pour les banques plus petites de ta liste (BBG-CI, BDA, BDU-CI, BHCI, BMS, BRM-CI, BSIC-CI, CBI-CI, CNCE, DBCI, FIDELIS, GTBANK-CI, MANSA BANK, OAC, SAFCA, SCBCI, SGBCI, STABIC BANK, UBA, Citibank, Orange Bank, Versus Bank), je n'ai pas trouvé ou vérifié de page carrières fiable — donne-moi une URL précise pour n'importe laquelle et je l'ajoute.
 
+## LinkedIn et sous-région (ajout du 2026-12-02)
+
+Trois sources LinkedIn / régionales se complètent :
+
+1. **Recherche publique LinkedIn** (`linkedin_public.R`, lancé à chaque
+   passage du workflow « Alerte offres data CI »). Elle lit la page de
+   recherche d'emploi que LinkedIn affiche sans connexion, pour la
+   Côte d'Ivoire, le Sénégal, le Mali, le Burkina Faso, le Togo, le Bénin,
+   le Niger, la Guinée et le Ghana, avec les recherches « data »,
+   « données », « business intelligence », « power bi », « statisticien »
+   et « suivi évaluation », sur les dernières 24 h. Les offres data sont
+   envoyées par lots de 5 dans un même message Telegram (80 au maximum par
+   passage ; le surplus part au passage suivant).
+   - Réglages (secrets ou variables, facultatifs) : `LINKEDIN_PAYS`
+     (ex. `Côte d'Ivoire,Sénégal`), `LINKEDIN_FENETRE` (`r86400` = 24 h,
+     `r604800` = 7 jours), `LINKEDIN_MAX_ENVOIS`.
+   - **Compromis** : aucun compte LinkedIn n'est utilisé, donc rien ne
+     peut être suspendu, et le volume reste faible (une requête toutes les
+     3 secondes). Mais les conditions d'utilisation de LinkedIn interdisent
+     la collecte automatisée, et LinkedIn peut refuser des requêtes venant
+     des serveurs GitHub (HTTP 429) ou changer sa page du jour au
+     lendemain. Dans ce cas l'étape est signalée dans les logs mais ne fait
+     pas échouer le workflow, et les alertes mail ci-dessous prennent le
+     relais.
+2. **Alertes mail LinkedIn** (`linkedin_relay.R`, workflow « Relais
+   LinkedIn vers Telegram ») : la voie 100 % autorisée. Elle couvre
+   maintenant toute la sous-région (plus seulement la Côte d'Ivoire). Les
+   deux scripts partagent `data/seen_linkedin_job_urls.json`, donc une
+   offre n'arrive qu'une fois. Pour en tirer le maximum, crée sur LinkedIn
+   une alerte par pays (« data » + pays, fréquence quotidienne).
+3. **ReliefWeb** (API officielle de l'ONU/OCHA, gratuite) : postes de
+   suivi-évaluation, gestion de l'information, statistiques, SIG dans les
+   ONG et agences de la sous-région. Il faut un « appname » approuvé :
+   remplir le [formulaire ReliefWeb](https://docs.google.com/forms/d/e/1FAIpQLScR5EE_SBhweLLg_2xMCnXNbT6md4zxqIB00OL0yZWyrqX_Nw/viewform),
+   puis mettre le nom accordé dans le secret `RELIEFWEB_APPNAME`. Sans ce
+   secret, la source est ignorée.
+
+Sites d'emploi régionaux ajoutés à `SOURCES` : Novojob (Sénégal, Bénin,
+Togo, Burkina, Mali), Emploi Sénégal, Senjob, GoAfrica (CI et Sénégal),
+Talent.com Sénégal, Jobberman Ghana, Africarrieres.
+
+**Tester sans rien envoyer** : définir `DRY_RUN=1` ; les offres sont alors
+seulement affichées dans les logs et rien n'est enregistré.
+
 ## Sources actuellement surveillées
 
 - **Emploi.ci** et **Novojob** : recherches ciblées "data"
@@ -120,10 +164,10 @@ même position dans `SKILL_LABELS` (le libellé affiché).
 - Si un site change sa mise en page HTML, l'extraction peut cesser de
   fonctionner — dans ce cas, il faut ajuster le sélecteur dans
   `scrape_source()`.
-- Le script scrape des pages publiques (pas d'authentification). Il ne
-  couvre pas LinkedIn, dont le scraping automatisé viole les conditions
-  d'utilisation — pour LinkedIn, utilise plutôt leurs alertes email
-  natives (recherche → "Créer une alerte").
+- Le script scrape des pages publiques (pas d'authentification). Pour
+  LinkedIn, voir la section « LinkedIn et sous-région » ci-dessus : la
+  recherche publique est pratique mais fragile et contraire à ses
+  conditions d'utilisation ; les alertes mail restent la voie sûre.
 - GitHub Actions gratuit offre 2000 minutes/mois pour les dépôts privés,
   largement suffisant pour ce cas d'usage (chaque run dure ~1-2 minutes,
   soit environ 240 minutes/mois pour un run toutes les 3h).

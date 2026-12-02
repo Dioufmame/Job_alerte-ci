@@ -90,11 +90,14 @@ TITRE_DATA <- paste(c(
 ), collapse = "|")
 
 # Ancienneté maximale demandée à LinkedIn : r86400 = 24 h, r604800 = 7 jours
-FENETRE <- Sys.getenv("LINKEDIN_FENETRE", "r86400")
-# Pages de 10 offres lues par recherche (10 pages = 100 offres maximum)
-PAGES_MAX <- 10
+# 7 jours par défaut : si LinkedIn refuse une recherche à un passage (429),
+# ses offres sont rattrapées aux passages suivants (les doublons sont
+# filtrés par la mémoire des offres vues)
+FENETRE <- Sys.getenv("LINKEDIN_FENETRE", "r604800")
+# Pages de 10 offres lues par recherche (5 pages = 50 offres maximum)
+PAGES_MAX <- 5
 # Pause entre deux requêtes, en secondes (rester discret)
-PAUSE <- 3
+PAUSE <- 5
 # Offres envoyées au maximum par passage (le reste part au passage suivant)
 MAX_ENVOIS <- suppressWarnings(as.integer(Sys.getenv("LINKEDIN_MAX_ENVOIS", "80")))
 if (is.na(MAX_ENVOIS)) MAX_ENVOIS <- 80
@@ -130,35 +133,42 @@ lire_page <- function(mot, lieu, start) {
     code <- if (is.null(resp)) NA else status_code(resp)
     if (!is.na(code) && code == 200) break
     if (!is.na(code) && code %in% c(400, 404)) return(data.frame())  # au-delà des derniers résultats
-    message(sprintf("    LinkedIn a répondu %s (essai %d/3), nouvelle tentative dans %d s", code, essai, 10 * essai))
-    Sys.sleep(10 * essai)
+    message(sprintf("    LinkedIn a répondu %s (essai %d/3), nouvelle tentative dans %d s", code, essai, 20 * essai))
+    Sys.sleep(20 * essai)
     resp <- NULL
   }
   if (is.null(resp)) return(NULL)
 
-  txt <- content(resp, as = "text", encoding = "UTF-8")
-  if (is.na(txt) || str_trim(txt) == "") return(data.frame())
-  page  <- read_html(txt)
-  cartes <- html_elements(page, "div.base-search-card, div.job-search-card")
-  if (length(cartes) == 0) return(data.frame())
+  # Toute page inattendue (mur de connexion, page d'erreur...) est traitée
+  # comme un refus plutôt que de faire planter le script
+  tryCatch({
+    txt <- content(resp, as = "text", encoding = "UTF-8")
+    if (is.na(txt) || str_trim(txt) == "") return(data.frame())
+    page  <- read_html(txt)
+    cartes <- html_elements(page, "div.base-search-card, div.job-search-card")
+    if (length(cartes) == 0) return(data.frame())
 
-  texte <- function(nd, css) {
-    v <- html_text2(html_element(nd, css))
-    ifelse(is.na(v), "", str_squish(v))
-  }
-  urn  <- html_attr(cartes, "data-entity-urn")
-  lien <- html_attr(html_element(cartes, "a.base-card__full-link, a"), "href")
-  id   <- str_match(urn, "jobPosting:(\\d+)")[, 2]
-  id   <- ifelse(is.na(id), str_match(lien, "-(\\d+)(\\?|/|$)")[, 2], id)
+    texte <- function(nd, css) {
+      v <- html_text2(html_element(nd, css))
+      ifelse(is.na(v), "", str_squish(v))
+    }
+    urn  <- html_attr(cartes, "data-entity-urn")
+    lien <- html_attr(html_element(cartes, "a.base-card__full-link, a"), "href")
+    id   <- str_match(urn, "jobPosting:(\\d+)")[, 2]
+    id   <- ifelse(is.na(id), str_match(lien, "-(\\d+)(\\?|/|$)")[, 2], id)
 
-  data.frame(
-    id         = id,
-    titre      = texte(cartes, ".base-search-card__title"),
-    entreprise = texte(cartes, ".base-search-card__subtitle"),
-    lieu       = texte(cartes, ".job-search-card__location"),
-    date       = html_attr(html_element(cartes, "time"), "datetime"),
-    stringsAsFactors = FALSE
-  ) %>% filter(!is.na(id), titre != "")
+    data.frame(
+      id         = id,
+      titre      = texte(cartes, ".base-search-card__title"),
+      entreprise = texte(cartes, ".base-search-card__subtitle"),
+      lieu       = texte(cartes, ".job-search-card__location"),
+      date       = html_attr(html_element(cartes, "time"), "datetime"),
+      stringsAsFactors = FALSE
+    ) %>% filter(!is.na(id), titre != "")
+  }, error = function(e) {
+    message("    Page LinkedIn illisible : ", conditionMessage(e))
+    NULL
+  })
 }
 
 url_offre <- function(id) sprintf("https://www.linkedin.com/jobs/view/%s/", id)

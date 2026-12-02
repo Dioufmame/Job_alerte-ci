@@ -23,6 +23,7 @@ jobs:
           cache-environment: true
           init-shell: bash
       - name: LinkedIn (sans envoi)
+        continue-on-error: true
         env:
           DRY_RUN: "1"
         run: Rscript linkedin_public.R
