@@ -98,6 +98,12 @@ FENETRE <- Sys.getenv("LINKEDIN_FENETRE", "r604800")
 PAGES_MAX <- 5
 # Pause entre deux requêtes, en secondes (rester discret)
 PAUSE <- 5
+# Durée maximale de la collecte LinkedIn, en minutes. LinkedIn ralentit les
+# serveurs GitHub (HTTP 429) : au-delà, on arrête et on envoie ce qu'on a.
+# Les recherches sont faites dans un ordre différent à chaque passage, donc
+# celles qui n'ont pas eu le temps passent en premier une prochaine fois.
+TEMPS_MAX <- suppressWarnings(as.numeric(Sys.getenv("LINKEDIN_TEMPS_MAX", "15")))
+if (is.na(TEMPS_MAX)) TEMPS_MAX <- 15
 # Offres envoyées au maximum par passage (le reste part au passage suivant)
 MAX_ENVOIS <- suppressWarnings(as.integer(Sys.getenv("LINKEDIN_MAX_ENVOIS", "80")))
 if (is.na(MAX_ENVOIS)) MAX_ENVOIS <- 80
@@ -121,7 +127,7 @@ lire_page <- function(mot, lieu, start) {
     "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search",
     query = list(keywords = mot, location = lieu, f_TPR = FENETRE, start = start)
   )
-  for (essai in 1:3) {
+  for (essai in 1:2) {
     resp <- tryCatch(
       GET(url, add_headers(
         "User-Agent" = BROWSER_UA,
@@ -133,9 +139,10 @@ lire_page <- function(mot, lieu, start) {
     code <- if (is.null(resp)) NA else status_code(resp)
     if (!is.na(code) && code == 200) break
     if (!is.na(code) && code %in% c(400, 404)) return(data.frame())  # au-delà des derniers résultats
-    message(sprintf("    LinkedIn a répondu %s (essai %d/3), nouvelle tentative dans %d s", code, essai, 20 * essai))
-    Sys.sleep(20 * essai)
     resp <- NULL
+    if (essai == 2) break
+    message(sprintf("    LinkedIn a répondu %s, nouvelle tentative dans 30 s", code))
+    Sys.sleep(30)
   }
   if (is.null(resp)) return(NULL)
 
@@ -145,6 +152,8 @@ lire_page <- function(mot, lieu, start) {
     txt <- content(resp, as = "text", encoding = "UTF-8")
     if (is.na(txt) || str_trim(txt) == "") return(data.frame())
     page  <- read_html(txt)
+    # Document sans élément racine (page vide) : fin des résultats
+    if (!inherits(page, "xml_node")) return(data.frame())
     cartes <- html_elements(page, "div.base-search-card, div.job-search-card")
     if (length(cartes) == 0) return(data.frame())
 
@@ -209,23 +218,32 @@ send_telegram <- function(text) {
 resultats <- list()
 n_refus <- 0
 n_requetes <- 0
-for (p in PAYS) {
-  for (mot in RECHERCHES) {
-    n_page <- 0
-    for (k in seq_len(PAGES_MAX)) {
-      n_requetes <- n_requetes + 1
-      df <- lire_page(mot, p$lieu, (k - 1) * 10)
-      Sys.sleep(PAUSE)
-      if (is.null(df)) { n_refus <- n_refus + 1; break }
-      if (nrow(df) == 0) break
-      df$pays <- p$nom
-      df$motif_pays <- p$motif
-      resultats[[length(resultats) + 1]] <- df
-      n_page <- n_page + nrow(df)
-      if (nrow(df) < 10) break
-    }
-    message(sprintf("LinkedIn %-14s « %s » : %d offre(s)", p$nom, mot, n_page))
+debut <- Sys.time()
+combinaisons <- expand.grid(i_pays = seq_along(PAYS), mot = RECHERCHES, stringsAsFactors = FALSE)
+combinaisons <- combinaisons[sample(nrow(combinaisons)), ]
+n_faites <- 0
+for (r in seq_len(nrow(combinaisons))) {
+  if (as.numeric(difftime(Sys.time(), debut, units = "mins")) > TEMPS_MAX) {
+    message(sprintf("Temps maximum atteint (%s min) : %d recherche(s) sur %d faites ce passage.", TEMPS_MAX, n_faites, nrow(combinaisons)))
+    break
   }
+  p   <- PAYS[[combinaisons$i_pays[r]]]
+  mot <- combinaisons$mot[r]
+  n_faites <- n_faites + 1
+  n_page <- 0
+  for (k in seq_len(PAGES_MAX)) {
+    n_requetes <- n_requetes + 1
+    df <- lire_page(mot, p$lieu, (k - 1) * 10)
+    Sys.sleep(PAUSE)
+    if (is.null(df)) { n_refus <- n_refus + 1; break }
+    if (nrow(df) == 0) break
+    df$pays <- p$nom
+    df$motif_pays <- p$motif
+    resultats[[length(resultats) + 1]] <- df
+    n_page <- n_page + nrow(df)
+    if (nrow(df) < 10) break
+  }
+  message(sprintf("LinkedIn %-14s « %s » : %d offre(s)", p$nom, mot, n_page))
 }
 
 offres <- bind_rows(resultats)
