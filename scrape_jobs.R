@@ -156,19 +156,17 @@ SOURCES <- list(
   list(name = "Novojob - Toutes offres",   url = "https://www.novojob.com/cote-d-ivoire/offres-d-emploi"),
 
   # --- Côte d'Ivoire : sources supplémentaires ---
-  list(name = "Emploi.ci",          url = "https://www.emploi.ci/recherche-jobs-cote-ivoire/data"),
   list(name = "Talent.com",         url = "https://ci.talent.com/jobs?k=donn%C3%A9es&l="),
-  list(name = "GoAfrica CI",        url = "https://www.goafricaonline.com/ci/emploi"),
 
   # --- Sous-région (Afrique de l'Ouest) ---
+  # (Emploi Sénégal et GoAfrica testés le 2026-12-02 : HTTP 403 depuis les
+  # serveurs GitHub, comme Emploi.ci, donc non ajoutés)
   list(name = "Novojob Sénégal",    url = "https://www.novojob.com/senegal/offres-d-emploi/data"),
   list(name = "Novojob Bénin",      url = "https://www.novojob.com/benin/offres-d-emploi/data"),
   list(name = "Novojob Togo",       url = "https://www.novojob.com/togo/offres-d-emploi/data"),
   list(name = "Novojob Burkina",    url = "https://www.novojob.com/burkina-faso/offres-d-emploi/data"),
   list(name = "Novojob Mali",       url = "https://www.novojob.com/mali/offres-d-emploi/data"),
-  list(name = "Emploi Sénégal",     url = "https://www.emploisenegal.com/recherche-jobs-senegal/data"),
   list(name = "Senjob",             url = "https://senjob.com/sn/offres-d-emploi.php"),
-  list(name = "GoAfrica Sénégal",   url = "https://www.goafricaonline.com/sn/emploi"),
   list(name = "Talent.com Sénégal", url = "https://sn.talent.com/jobs?k=data&l="),
   list(name = "Jobberman Ghana",    url = "https://www.jobberman.com.gh/jobs?q=data"),
   list(name = "Africarrieres",      url = "https://africarrieres.com/")

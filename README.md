@@ -107,8 +107,16 @@ Trois sources LinkedIn / régionales se complètent :
    secret, la source est ignorée.
 
 Sites d'emploi régionaux ajoutés à `SOURCES` : Novojob (Sénégal, Bénin,
-Togo, Burkina, Mali), Emploi Sénégal, Senjob, GoAfrica (CI et Sénégal),
-Talent.com Sénégal, Jobberman Ghana, Africarrieres.
+Togo, Burkina, Mali), Senjob, Talent.com Sénégal, Jobberman Ghana,
+Africarrieres. (Emploi Sénégal et GoAfrica bloquent les serveurs GitHub
+avec une erreur 403, comme Emploi.ci : ils ne sont pas ajoutés.)
+
+La collecte LinkedIn est limitée à 15 minutes par passage
+(`LINKEDIN_TEMPS_MAX`) : LinkedIn ralentit les serveurs GitHub, donc
+toutes les recherches ne passent pas à chaque fois. L'ordre change à chaque
+passage et la fenêtre de 7 jours rattrape les offres manquées. Test du
+2026-12-02 : 39 recherches sur 54 en 15 minutes, 25 offres data trouvées
+dans la zone.
 
 **Tester sans rien envoyer** : définir `DRY_RUN=1` ; les offres sont alors
 seulement affichées dans les logs et rien n'est enregistré.

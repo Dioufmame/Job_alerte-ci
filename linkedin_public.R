@@ -255,7 +255,13 @@ if (nrow(offres) == 0) quit(save = "no", status = 0)
 
 offres <- offres %>%
   distinct(id, .keep_all = TRUE) %>%
-  filter(str_detect(str_to_lower(lieu), motif_pays)) %>%
+  filter(str_detect(str_to_lower(lieu), motif_pays))
+ecartees <- offres %>% filter(!str_detect(str_to_lower(titre), TITRE_DATA))
+if (nrow(ecartees) > 0) {
+  # Pour ajuster TITRE_DATA si une offre utile passe à la trappe
+  message("Titres écartés (pas de mot-clé data) : ", paste(head(ecartees$titre, 60), collapse = " | "))
+}
+offres <- offres %>%
   filter(str_detect(str_to_lower(titre), TITRE_DATA))
 message(sprintf("%d offre(s) data dans la zone.", nrow(offres)))
 
