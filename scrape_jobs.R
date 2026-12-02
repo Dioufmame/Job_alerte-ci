@@ -28,7 +28,18 @@ BROWSER_UA <- "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHT
 TELEGRAM_BOT_TOKEN <- Sys.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID   <- Sys.getenv("TELEGRAM_CHAT_ID")
 
-if (TELEGRAM_BOT_TOKEN == "" || TELEGRAM_CHAT_ID == "") {
+# DRY_RUN=1 : affiche les offres dans les logs sans rien envoyer ni
+# enregistrer (sert aux tests)
+DRY_RUN <- Sys.getenv("DRY_RUN") %in% c("1", "true", "TRUE")
+
+# ReliefWeb (ONU/OCHA) : API officielle et gratuite, beaucoup de postes
+# suivi-évaluation / gestion de données / statistiques dans les ONG et
+# agences de la sous-région. Elle exige un « appname » approuvé (formulaire
+# dans le README). Tant que le secret RELIEFWEB_APPNAME est vide, la source
+# est simplement ignorée.
+RELIEFWEB_APPNAME <- Sys.getenv("RELIEFWEB_APPNAME")
+
+if (!DRY_RUN && (TELEGRAM_BOT_TOKEN == "" || TELEGRAM_CHAT_ID == "")) {
   stop("TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID manquant. Vérifie les secrets GitHub Actions ou tes variables d'environnement locales.")
 }
 
@@ -142,7 +153,25 @@ SOURCES <- list(
   # où le blocage soit levé, et on s'appuie sur Novojob pour la couverture
   # générale en attendant.
   list(name = "Emploi.ci - Toutes offres", url = "https://www.emploi.ci/recherche-jobs-cote-ivoire"),
-  list(name = "Novojob - Toutes offres",   url = "https://www.novojob.com/cote-d-ivoire/offres-d-emploi")
+  list(name = "Novojob - Toutes offres",   url = "https://www.novojob.com/cote-d-ivoire/offres-d-emploi"),
+
+  # --- Côte d'Ivoire : sources supplémentaires ---
+  list(name = "Emploi.ci",          url = "https://www.emploi.ci/recherche-jobs-cote-ivoire/data"),
+  list(name = "Talent.com",         url = "https://ci.talent.com/jobs?k=donn%C3%A9es&l="),
+  list(name = "GoAfrica CI",        url = "https://www.goafricaonline.com/ci/emploi"),
+
+  # --- Sous-région (Afrique de l'Ouest) ---
+  list(name = "Novojob Sénégal",    url = "https://www.novojob.com/senegal/offres-d-emploi/data"),
+  list(name = "Novojob Bénin",      url = "https://www.novojob.com/benin/offres-d-emploi/data"),
+  list(name = "Novojob Togo",       url = "https://www.novojob.com/togo/offres-d-emploi/data"),
+  list(name = "Novojob Burkina",    url = "https://www.novojob.com/burkina-faso/offres-d-emploi/data"),
+  list(name = "Novojob Mali",       url = "https://www.novojob.com/mali/offres-d-emploi/data"),
+  list(name = "Emploi Sénégal",     url = "https://www.emploisenegal.com/recherche-jobs-senegal/data"),
+  list(name = "Senjob",             url = "https://senjob.com/sn/offres-d-emploi.php"),
+  list(name = "GoAfrica Sénégal",   url = "https://www.goafricaonline.com/sn/emploi"),
+  list(name = "Talent.com Sénégal", url = "https://sn.talent.com/jobs?k=data&l="),
+  list(name = "Jobberman Ghana",    url = "https://www.jobberman.com.gh/jobs?q=data"),
+  list(name = "Africarrieres",      url = "https://africarrieres.com/")
 )
 
 # --------------------------------------------------------------------------
@@ -278,13 +307,15 @@ load_seen <- function() {
 
 # Sauvegarde la liste des URLs notifiées (garde les 1000 dernières pour ne pas grossir indéfiniment)
 save_seen <- function(seen_urls) {
-  seen_urls <- tail(unique(seen_urls), 1000)
+  if (DRY_RUN) return(invisible(NULL))
+  seen_urls <- tail(unique(seen_urls), 3000)
   dir.create(dirname(SEEN_FILE), showWarnings = FALSE, recursive = TRUE)
   write(toJSON(seen_urls, auto_unbox = FALSE), SEEN_FILE)
 }
 
 # Envoie un message Telegram
 send_telegram <- function(text) {
+  if (DRY_RUN) { message("[DRY_RUN] message non envoyé :\n", text); return(invisible(TRUE)) }
   api_url <- sprintf("https://api.telegram.org/bot%s/sendMessage", TELEGRAM_BOT_TOKEN)
   res <- POST(
     api_url,
@@ -302,11 +333,52 @@ send_telegram <- function(text) {
   invisible(status_code(res) == 200)
 }
 
+# Offres ReliefWeb des pays de la sous-région (API officielle, JSON)
+RELIEFWEB_PAYS <- c("CIV", "SEN", "MLI", "BFA", "TGO", "BEN", "NER", "GIN", "GHA")
+scrape_reliefweb <- function() {
+  vide <- data.frame(site = character(0), titre = character(0), url = character(0))
+  if (RELIEFWEB_APPNAME == "") return(vide)
+  message("Interrogation de l'API ReliefWeb ...")
+  tryCatch({
+    requete <- list(
+      query = list(
+        value = "data OR données OR statistique* OR statistician OR \"suivi-évaluation\" OR \"monitoring and evaluation\" OR \"information management\" OR \"gestion de l'information\" OR MEAL OR GIS OR SIG",
+        fields = list("title", "body"),
+        operator = "OR"
+      ),
+      filter = list(field = "country.iso3", value = as.list(RELIEFWEB_PAYS), operator = "OR"),
+      fields = list(include = list("title", "url", "country.name", "source.name")),
+      sort = list("date.created:desc"),
+      limit = 100
+    )
+    resp <- POST(
+      paste0("https://api.reliefweb.int/v2/jobs?appname=", URLencode(RELIEFWEB_APPNAME, reserved = TRUE)),
+      body = toJSON(requete, auto_unbox = TRUE), content_type_json(), timeout(40)
+    )
+    if (status_code(resp) >= 400) stop(sprintf("HTTP %s (appname approuvé ?)", status_code(resp)))
+    d <- fromJSON(content(resp, as = "text", encoding = "UTF-8"), simplifyVector = FALSE)$data
+    if (length(d) == 0) return(vide)
+    out <- bind_rows(lapply(d, function(x) {
+      f <- x$fields
+      pays <- paste(vapply(f$country, function(c) c$name, character(1)), collapse = ", ")
+      orga <- paste(vapply(f$source, function(c) c$name, character(1)), collapse = ", ")
+      data.frame(site = paste0("ReliefWeb (", pays, ")"),
+                 titre = paste0(f$title, if (nzchar(orga)) paste0(" — ", orga) else ""),
+                 url = f$url, stringsAsFactors = FALSE)
+    }))
+    message(sprintf("  %d offre(s) ReliefWeb", nrow(out)))
+    out
+  }, error = function(e) {
+    message("  Erreur ReliefWeb : ", conditionMessage(e))
+    vide
+  })
+}
+
 # --------------------------------------------------------------------------
 # 3. EXECUTION
 # --------------------------------------------------------------------------
 
-all_offers <- bind_rows(lapply(SOURCES, scrape_source))
+all_offers <- bind_rows(c(lapply(SOURCES, scrape_source), list(scrape_reliefweb())))
 
 if (nrow(all_offers) == 0) {
   message("Aucune offre trouvée sur ce passage (ou sites indisponibles).")
