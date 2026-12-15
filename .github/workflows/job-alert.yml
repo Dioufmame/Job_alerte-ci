@@ -12,7 +12,7 @@ permissions:
 jobs:
   scrape-and-notify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash -el {0}   # active l'environnement R de micromamba
@@ -52,13 +52,25 @@ jobs:
           # Optionnel : ajoute un secret MATCH_THRESHOLD pour ajuster la
           # sélectivité (3 par défaut si non défini, voir README.md)
           MATCH_THRESHOLD: ${{ secrets.MATCH_THRESHOLD }}
+          # Optionnel : appname ReliefWeb approuvé (voir README.md)
+          RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME }}
         run: Rscript scrape_jobs.R
+
+      # Recherche publique LinkedIn (Côte d'Ivoire + sous-région). Si LinkedIn
+      # bloque un passage, on ne fait pas échouer tout le workflow : les
+      # offres seront reprises au passage suivant.
+      - name: Offres data LinkedIn (recherche publique)
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: Rscript linkedin_public.R
 
       - name: Sauvegarder la mémoire des offres vues
         run: |
           git config user.name "job-alert-bot"
           git config user.email "job-alert-bot@users.noreply.github.com"
-          git add data/seen_urls.json
+          git add data/seen_urls.json data/seen_linkedin_job_urls.json
           git diff --quiet --cached || git commit -m "Mise à jour des offres vues [skip ci]"
           # L'autre workflow peut avoir poussé entre-temps
           git pull --rebase origin "${GITHUB_REF_NAME}"
