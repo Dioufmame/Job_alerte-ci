@@ -52,7 +52,7 @@ load_seen_jobs <- function() {
 }
 
 save_seen_jobs <- function(seen_job_urls) {
-  seen_job_urls <- tail(unique(seen_job_urls), 1000)
+  seen_job_urls <- tail(unique(seen_job_urls), 5000)
   dir.create(dirname(SEEN_JOBS_FILE), showWarnings = FALSE, recursive = TRUE)
   write(toJSON(seen_job_urls, auto_unbox = FALSE), SEEN_JOBS_FILE)
 }
@@ -148,7 +148,14 @@ extract_html_part <- function(raw_body) {
 }
 
 # Villes/mentions qui indiquent une offre basée en Côte d'Ivoire
-CI_LOCATION_REGEX <- "c[oô]te d.?ivoire|abidjan|bouak[ée]|yamoussoukro|san.?pedro|korhogo|daloa|man\\b|ivory coast"
+# (Côte d'Ivoire + sous-région : Sénégal, Mali, Burkina, Togo, Bénin, Niger,
+# Guinée, Ghana — même zone que linkedin_public.R)
+CI_LOCATION_REGEX <- paste(
+  "c[oô]te d.?ivoire|abidjan|bouak[ée]|yamoussoukro|san.?pedro|korhogo|daloa|ivory coast",
+  "s[ée]n[ée]gal|dakar|\\bmali\\b|bamako|burkina|ouagadougou|\\btogo\\b|lom[ée]",
+  "b[ée]nin|cotonou|\\bniger\\b|niamey|guin[ée]e|guinea|conakry|ghana|accra",
+  sep = "|"
+)
 
 # Nombre maximum de jours d'ancienneté toléré pour une offre (au-delà, on
 # l'ignore même si l'email lui-même est récent)
@@ -313,6 +320,11 @@ n_skipped_dup <- 0
 # tracking après le "?", qui changent à chaque email pour la même offre et
 # empêcheraient sinon de la reconnaître comme déjà envoyée)
 normalize_job_url <- function(url) {
+  # Forme canonique https://www.linkedin.com/jobs/view/<id>/ : la même que
+  # linkedin_public.R, pour qu'une offre déjà envoyée par l'un ne soit pas
+  # renvoyée par l'autre
+  id <- str_match(url, "jobs/view/(?:[^/?]*-)?(\\d+)")[1, 2]
+  if (!is.na(id)) return(sprintf("https://www.linkedin.com/jobs/view/%s/", id))
   str_split(url, "\\?", n = 2)[[1]][1]
 }
 
